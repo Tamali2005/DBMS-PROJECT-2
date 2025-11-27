@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Complaint System - OTP Login</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #f093fb 100%);
+            min-height: 100vh;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .btn-blue { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        .btn-green { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
+        .btn-orange { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .loading { animation: pulse 1.5s infinite; }
+    </style>
+</head>
+<body class="p-4">
+    <div id="app"></div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:5000/api';
+        
+        let state = {
+            currentPage: 'home',
+            user: null,
+            admin: null,
+            complaints: [],
+            otpSent: false,
+            tempEmail: '',
+            isLoading: false
+        };
+
+        function showMessage(text, type) {
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg ${type === 'success' ? 'bg-green-500' : 'bg-red-500'} text-white max-w-md`;
+            msgDiv.innerHTML = `<strong>${type === 'success' ? '✅' : '❌'}</strong> ${text}`;
+            document.body.appendChild(msgDiv);
+            setTimeout(() => msgDiv.remove(), 4000);
+        }
+
+        async function apiCall(endpoint, method = 'GET', data = null) {
+            try {
+                const options = {
+                    method,
+                    headers: { 'Content-Type': 'application/json' }
+                };
+                
+                if (data) options.body = JSON.stringify(data);
+                
+                const response = await fetch(`${API_URL}${endpoint}`, options);
+                const result = await response.json();
+                
+                if (!response.ok) throw new Error(result.error || 'Request failed');
+                
+                return result;
+            } catch (error) {
+                showMessage(error.message, 'error');
+                throw error;
+            }
+        }
+
+        // Student Registration
+        async function handleRegister() {
+            const name = document.getElementById('reg-name').value.trim();
+            const email = document.getElementById('reg-email').value.trim();
+            const password = document.getElementById('reg-password').value;
+
+            if (!name || !email || !password) {
+                showMessage('Please fill all fields!', 'error');
+                return;
+            }
+
+            try {
+                state.isLoading = true;
+                render();
+                await apiCall('/register', 'POST', { name, email, password });
+                showMessage('Registration successful! Please login.', 'success');
+                setTimeout(() => changePage('login'), 1500);
+            } catch (error) {
+                // Error shown
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        // Student Login - Send OTP
+        async function sendStudentOTP() {
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+
+            if (!email || !password) {
+                showMessage('Please enter email and password!', 'error');
+                return;
+            }
+
+            try {
+                state.isLoading = true;
+                render();
+                await apiCall('/login/send-otp', 'POST', { email, password });
+                state.otpSent = true;
+                state.tempEmail = email;
+                showMessage('OTP sent to your email! Check inbox.', 'success');
+                render();
+            } catch (error) {
+                // Error shown
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        // Student Login - Verify OTP
+        async function verifyStudentOTP() {
+            const otp = document.getElementById('login-otp').value.trim();
+
+            if (!otp || otp.length !== 6) {
+                showMessage('Please enter 6-digit OTP!', 'error');
+                return;
+            }
+
+            try {
+                state.isLoading = true;
+                render();
+                const result = await apiCall('/login/verify-otp', 'POST', { 
+                    email: state.tempEmail, 
+                    otp 
+                });
+                state.user = result.user;
+                state.otpSent = false;
+                showMessage('Login successful!', 'success');
+                await loadUserComplaints();
+                changePage('dashboard');
+            } catch (error) {
+                // Error shown
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        // Admin Login - Send OTP
+        async function sendAdminOTP() {
+            const email = document.getElementById('admin-email').value.trim();
+            const password = document.getElementById('admin-password').value;
+
+            if (!email || !password) {
+                showMessage('Please enter credentials!', 'error');
+                return;
+            }
+
+            try {
+                state.isLoading = true;
+                render();
+                await apiCall('/admin/login/send-otp', 'POST', { email, password });
+                state.otpSent = true;
+                state.tempEmail = email;
+                showMessage('OTP sent to admin email!', 'success');
+                render();
+            } catch (error) {
+                // Error shown
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        // Admin Login - Verify OTP
+        async function verifyAdminOTP() {
+            const otp = document.getElementById('admin-otp').value.trim();
+
+            if (!otp || otp.length !== 6) {
+                showMessage('Please enter 6-digit OTP!', 'error');
+                return;
+            }
+
+            try {
+                state.isLoading = true;
+                render();
+                const result = await apiCall('/admin/login/verify-otp', 'POST', { 
+                    email: state.tempEmail, 
+                    otp 
+                });
+                state.admin = result.admin;
+                state.otpSent = false;
+                showMessage('Admin login successful!', 'success');
+                await loadAllComplaints();
+                changePage('admin-dashboard');
+            } catch (error) {
+                // Error shown
+            } finally {
+                state.isLoading = false;
+                render();
+            }
+        }
+
+        // Submit Complaint
+        async function submitComplaint() {
+            const category = document.getElementById('complaint-category').value;
+            const description = document.getElementById('complaint-description').value.trim();
+
+            if (!category || !description) {
+                showMessage('Please fill all fields!', 'error');
+                return;
+            }
+
+            try {
+                await apiCall('/complaints', 'POST', {
+                    student_id: state.user.id,
+                    category,
+                    description
+                });
+                showMessage('Complaint submitted successfully!', 'success');
+                document.getElementById('complaint-category').value = '';
+                document.getElementById('complaint-description').value = '';
+                await loadUserComplaints();
+                render();
+            } catch (error) {
+                // Error shown
+            }
+        }
+
+        // Load User Complaints
+        async function loadUserComplaints() {
+            try {
+                state.complaints = await apiCall(`/complaints/student/${state.user.id}`);
+            } catch (error) {
+                state.complaints = [];
+            }
+        }
+
+        // Load All Complaints (Admin)
+        async function loadAllComplaints() {
+            try {
+                state.complaints = await apiCall('/complaints');
+            } catch (error) {
+                state.complaints = [];
+            }
+        }
+
+        // Update Status
+        async function updateStatus(complaintId, newStatus) {
+            try {
+                await apiCall(`/complaints/${complaintId}/status`, 'PUT', { status: newStatus });
+                showMessage('Status updated!', 'success');
+                await loadAllComplaints();
+                render();
+            } catch (error) {
+                // Error shown
+            }
+        }
+
+        // Add Comment/Feedback (Admin)
+        async function addComment(complaintId) {
+            const commentText = document.getElementById(`comment-${complaintId}`).value.trim();
+
+            if (!commentText) {
+                showMessage('Please enter feedback/comment!', 'error');
+                return;
+            }
+
+            try {
+                await apiCall(`/complaints/${complaintId}/comments`, 'POST', {
+                    comment: commentText,
+                    admin_id: state.admin.id,
+                    admin_name: state.admin.name,
+                    admin_email: state.admin.email
+                });
+                showMessage('Feedback added successfully!', 'success');
+                document.getElementById(`comment-${complaintId}`).value = '';
+                await loadAllComplaints();
+                render();
+            } catch (error) {
+                // Error shown
+            }
+        }
+
+        function changePage(page) {
+            state.currentPage = page;
+            state.otpSent = false;
+            render();
+        }
+
+        function logout() {
+            state.user = null;
+            state.admin = null;
+            state.complaints = [];
+            state.otpSent = false;
+            showMessage('Logged out successfully!', 'success');
+            changePage('home');
+        }
+
+        // PAGE COMPONENTS
+
+        function HomePage() {
+            return `
+                <div class="max-w-4xl mx-auto mt-20">
+                    <div class="glass rounded-3xl p-12 shadow-2xl">
+                        <h1 class="text-5xl font-bold text-white text-center mb-4">
+                            🎓 Student Complaint Management System
+                        </h1>
+                        <p class="text-white/80 text-center mb-2">
+                            Secure OTP-Based Authentication
+                        </p>
+                        <p class="text-green-300 text-center mb-12 text-sm">
+                            ✅ Admin credentials stored in Database
+                        </p>
+                        
+                        <div class="grid md:grid-cols-3 gap-6">
+                            <button onclick="changePage('register')" 
+                                class="btn-blue text-white p-8 rounded-2xl shadow-xl hover:scale-105 transition">
+                                <div class="text-6xl mb-4">👤</div>
+                                <span class="text-xl font-semibold">Student Registration</span>
+                            </button>
+                            
+                            <button onclick="changePage('login')" 
+                                class="btn-green text-white p-8 rounded-2xl shadow-xl hover:scale-105 transition">
+                                <div class="text-6xl mb-4">🔐</div>
+                                <span class="text-xl font-semibold">Student Login (OTP)</span>
+                            </button>
+                            
+                            <button onclick="changePage('admin-login')" 
+                                class="btn-orange text-white p-8 rounded-2xl shadow-xl hover:scale-105 transition">
+                                <div class="text-6xl mb-4">⚙️</div>
+                                <span class="text-xl font-semibold">Admin Login (OTP)</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function RegisterPage() {
+            return `
+                <div class="max-w-md mx-auto mt-20">
+                    <div class="glass rounded-3xl p-8 shadow-2xl">
+                        <h2 class="text-3xl font-bold text-white mb-6 text-center">Register</h2>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-white mb-2">Name</label>
+                                <input type="text" id="reg-name" 
+                                    class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                    placeholder="Enter your name">
+                            </div>
+                            <div>
+                                <label class="block text-white mb-2">Email</label>
+                                <input type="email" id="reg-email" 
+                                    class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                    placeholder="Enter your email">
+                            </div>
+                            <div>
+                                <label class="block text-white mb-2">Password</label>
+                                <input type="password" id="reg-password" 
+                                    class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                    placeholder="Enter your password">
+                            </div>
+                            <button onclick="handleRegister()" ${state.isLoading ? 'disabled' : ''}
+                                class="w-full btn-green text-white p-3 rounded-lg font-semibold shadow-lg hover:scale-105 transition ${state.isLoading ? 'loading' : ''}">
+                                ${state.isLoading ? 'Registering...' : 'Register'}
+                            </button>
+                        </div>
+                        <button onclick="changePage('home')" 
+                            class="w-full mt-4 bg-white/20 hover:bg-white/30 text-white p-3 rounded-lg font-semibold">
+                            Back to Home
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function LoginPage() {
+            return `
+                <div class="max-w-md mx-auto mt-20">
+                    <div class="glass rounded-3xl p-8 shadow-2xl">
+                        <h2 class="text-3xl font-bold text-white mb-6 text-center">Student Login with OTP</h2>
+                        
+                        ${!state.otpSent ? `
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-white mb-2">Email</label>
+                                    <input type="email" id="login-email" 
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                        placeholder="Enter your email">
+                                </div>
+                                <div>
+                                    <label class="block text-white mb-2">Password</label>
+                                    <input type="password" id="login-password" 
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                        placeholder="Enter your password">
+                                </div>
+                                <button onclick="sendStudentOTP()" ${state.isLoading ? 'disabled' : ''}
+                                    class="w-full btn-blue text-white p-3 rounded-lg font-semibold shadow-lg hover:scale-105 transition ${state.isLoading ? 'loading' : ''}">
+                                    ${state.isLoading ? 'Sending OTP...' : '📧 Send OTP to Email'}
+                                </button>
+                            </div>
+                        ` : `
+                            <div class="space-y-4">
+                                <div class="bg-green-500/20 border border-green-500 rounded-lg p-4 mb-4">
+                                    <p class="text-white text-sm">✅ OTP sent to: <strong>${state.tempEmail}</strong></p>
+                                    <p class="text-white/70 text-xs mt-1">Check your email inbox</p>
+                                    <p class="text-yellow-300 text-xs mt-2">⏰ Valid for 5 minutes</p>
+                                </div>
+                                <div>
+                                    <label class="block text-white mb-2">Enter 6-Digit OTP</label>
+                                    <input type="text" id="login-otp" maxlength="6"
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white text-center text-2xl tracking-widest placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                        placeholder="000000">
+                                </div>
+                                <button onclick="verifyStudentOTP()" ${state.isLoading ? 'disabled' : ''}
+                                    class="w-full btn-green text-white p-3 rounded-lg font-semibold shadow-lg hover:scale-105 transition ${state.isLoading ? 'loading' : ''}">
+                                    ${state.isLoading ? 'Verifying...' : '✓ Verify OTP & Login'}
+                                </button>
+                                <button onclick="state.otpSent = false; render();" 
+                                    class="w-full bg-white/10 hover:bg-white/20 text-white p-2 rounded-lg text-sm">
+                                    ← Resend OTP
+                                </button>
+                            </div>
+                        `}
+                        
+                        <button onclick="changePage('home')" 
+                            class="w-full mt-4 bg-white/20 hover:bg-white/30 text-white p-3 rounded-lg font-semibold">
+                            Back to Home
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function AdminLoginPage() {
+            return `
+                <div class="max-w-md mx-auto mt-20">
+                    <div class="glass rounded-3xl p-8 shadow-2xl">
+                        <h2 class="text-3xl font-bold text-white mb-6 text-center">Admin Login with OTP</h2>
+                        <div class="bg-blue-500/20 border border-blue-500 rounded-lg p-3 mb-4">
+                            <p class="text-white/90 text-sm">
+                                <strong>ℹ️ Note:</strong> Admin credentials are stored in database
+                            </p>
+                            <p class="text-white/70 text-xs mt-1">
+                                Default: khan.tamali2025@gmail.com / admin123
+                            </p>
+                        </div>
+                        
+                        ${!state.otpSent ? `
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-white mb-2">Admin Email</label>
+                                    <input type="email" id="admin-email" 
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                        placeholder="Enter admin email">
+                                </div>
+                                <div>
+                                    <label class="block text-white mb-2">Admin Password</label>
+                                    <input type="password" id="admin-password" 
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                        placeholder="Enter admin password">
+                                </div>
+                                <button onclick="sendAdminOTP()" ${state.isLoading ? 'disabled' : ''}
+                                    class="w-full btn-orange text-white p-3 rounded-lg font-semibold shadow-lg hover:scale-105 transition ${state.isLoading ? 'loading' : ''}">
+                                    ${state.isLoading ? 'Sending OTP...' : '📧 Send OTP to Admin Email'}
+                                </button>
+                            </div>
+                        ` : `
+                            <div class="space-y-4">
+                                <div class="bg-green-500/20 border border-green-500 rounded-lg p-4 mb-4">
+                                    <p class="text-white text-sm">✅ OTP sent to admin email</p>
+                                    <p class="text-white/70 text-xs mt-1">Check inbox: ${state.tempEmail}</p>
+                                    <p class="text-yellow-300 text-xs mt-2">⏰ Valid for 5 minutes</p>
+                                </div>
+                                <div>
+                                    <label class="block text-white mb-2">Enter 6-Digit OTP</label>
+                                    <input type="text" id="admin-otp" maxlength="6"
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white text-center text-2xl tracking-widest placeholder-white/50 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                                        placeholder="000000">
+                                </div>
+                                <button onclick="verifyAdminOTP()" ${state.isLoading ? 'disabled' : ''}
+                                    class="w-full btn-green text-white p-3 rounded-lg font-semibold shadow-lg hover:scale-105 transition ${state.isLoading ? 'loading' : ''}">
+                                    ${state.isLoading ? 'Verifying...' : '✓ Verify OTP & Login'}
+                                </button>
+                                <button onclick="state.otpSent = false; render();" 
+                                    class="w-full bg-white/10 hover:bg-white/20 text-white p-2 rounded-lg text-sm">
+                                    ← Resend OTP
+                                </button>
+                            </div>
+                        `}
+                        
+                        <button onclick="changePage('home')" 
+                            class="w-full mt-4 bg-white/20 hover:bg-white/30 text-white p-3 rounded-lg font-semibold">
+                            Back to Home
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function StudentDashboard() {
+            return `
+                <div class="max-w-4xl mx-auto mt-10">
+                    <div class="glass rounded-3xl p-8 shadow-2xl">
+                        <div class="flex justify-between items-center mb-8">
+                            <div>
+                                <h2 class="text-3xl font-bold text-white">Welcome, ${state.user.name}!</h2>
+                                <p class="text-white/70">${state.user.email}</p>
+                            </div>
+                            <button onclick="logout()" 
+                                class="bg-red-500 hover:bg-red-600 text-white px-6 py-2 rounded-lg">
+                                Logout
+                            </button>
+                        </div>
+
+                        <div class="bg-white/20 rounded-2xl p-6 mb-6">
+                            <h3 class="text-2xl font-bold text-white mb-4">📝 Submit New Complaint</h3>
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-white mb-2">Category</label>
+                                    <select id="complaint-category" 
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white border border-white/30">
+                                        <option value="">Select Category</option>
+                                        <option value="Academic" class="text-black">Academic</option>
+                                        <option value="Infrastructure" class="text-black">Infrastructure</option>
+                                        <option value="Hostel" class="text-black">Hostel</option>
+                                        <option value="Transport" class="text-black">Transport</option>
+                                        <option value="Library" class="text-black">Library</option>
+                                        <option value="Other" class="text-black">Other</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-white mb-2">Description</label>
+                                    <textarea id="complaint-description" 
+                                        class="w-full p-3 rounded-lg bg-white/20 text-white placeholder-white/50 border border-white/30 h-32"
+                                        placeholder="Describe your complaint..."></textarea>
+                                </div>
+                                <button onclick="submitComplaint()" 
+                                    class="w-full btn-green text-white p-3 rounded-lg font-semibold shadow-lg hover:scale-105 transition">
+                                    Submit Complaint
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="bg-white/20 rounded-2xl p-6">
+                            <h3 class="text-2xl font-bold text-white mb-4">📋 My Complaints (${state.complaints.length})</h3>
+                            ${state.complaints.length === 0 ? 
+                                '<p class="text-white/70 text-center py-8">No complaints yet</p>' :
+                                state.complaints.map(c => `
+                                    <div class="bg-white/10 rounded-lg p-4 mb-4">
+                                        <div class="flex justify-between items-start mb-2">
+                                            <span class="bg-blue-500 text-white px-3 py-1 rounded-full text-sm">${c.category}</span>
+                                            <span class="px-3 py-1 rounded-full text-sm font-semibold ${
+                                                c.status === 'Pending' ? 'bg-yellow-500' :
+                                                c.status === 'In Progress' ? 'bg-blue-500' : 'bg-green-500'
+                                            } text-white">${c.status}</span>
+                                        </div>
+                                        <p class="text-white mb-2">${c.description}</p>
+                                        <p class="text-white/50 text-sm mb-3">Date: ${new Date(c.created_at).toLocaleDateString()}</p>
+                                        
+                                        ${c.comments && c.comments.length > 0 ? `
+                                            <div class="border-t border-white/20 pt-3 mt-3">
+                                                <p class="text-white/80 font-semibold mb-2">💬 Admin Feedback:</p>
+                                                ${c.comments.map(comment => `
+                                                    <div class="bg-white/5 rounded p-3 mb-2">
+                                                        <p class="text-white text-sm">${comment.comment_text}</p>
+                                                        <p class="text-white/50 text-xs mt-1">
+                                                            By: ${comment.admin_email} • ${new Date(comment.created_at).toLocaleString()}
+                                                        </p>
+                                                    </div>
+                                                `).join('')}
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                `).join('')
+                            }
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function AdminDashboard() {
+            const pendingCount = state.complaints.filter(c => c.status === 'Pending').length;
+            const inProgressCount = state.complaints.filter(c => c.status === 'In Progress').length;
+            const resolvedCount = state.complaints.filter(c => c.status === 'Resolved').length;
+
+            return `
+                <div class="max-w-6xl mx-auto mt-10">
+                    <div class="glass rounded-3xl p-8 shadow-2xl">
+                        <div class="flex justify-between items-center mb-8">
+                            <div>
+                                <h2 class="text-3xl font-bold text-white">Admin Dashboard</h2>
+                                <p class="text-white/70">${state.admin.email}</p>
+                            </div>
+                            <button onclick="logout()" 
+                                class="bg-red-500 hover:bg-red-600 text-white px-6 py-2 rounded-lg">
+                                Logout
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-4 gap-4 mb-8">
+                            <div class="btn-blue rounded-xl p-6 text-white">
+                                <p class="text-white/80 mb-2">Total</p>
+                                <p class="text-4xl font-bold">${state.complaints.length}</p>
+                            </div>
+                            <div class="bg-gradient-to-r from-yellow-500 to-orange-500 rounded-xl p-6 text-white">
+                                <p class="text-white/80 mb-2">Pending</p>
+                                <p class="text-4xl font-bold">${pendingCount}</p>
+                            </div>
+                            <div class="bg-gradient-to-r from-blue-500 to-cyan-500 rounded-xl p-6 text-white">
+                                <p class="text-white/80 mb-2">In Progress</p>
+                                <p class="text-4xl font-bold">${inProgressCount}</p>
+                            </div>
+                            <div class="btn-green rounded-xl p-6 text-white">
+                                <p class="text-white/80 mb-2">Resolved</p>
+                                <p class="text-4xl font-bold">${resolvedCount}</p>
+                            </div>
+                        </div>
+
+                        <div class="bg-white/20 rounded-2xl p-6">
+                            <h3 class="text-2xl font-bold text-white mb-4">All Complaints</h3>
+                            ${state.complaints.length === 0 ? 
+                                '<p class="text-white/70 text-center py-8">No complaints</p>' :
+                                state.complaints.map(c => `
+                                    <div class="bg-white/10 rounded-lg p-4 mb-4">
+                                        <div class="grid md:grid-cols-2 gap-4 mb-3">
+                                            <div>
+                                                <p class="text-white font-semibold">${c.student_name}</p>
+                                                <p class="text-white/70 text-sm">${c.student_email}</p>
+                                            </div>
+                                            <div class="text-right">
+                                                <span class="bg-blue-500 text-white px-3 py-1 rounded-full text-sm">${c.category}</span>
+                                                <p class="text-white/50 text-sm mt-1">${new Date(c.created_at).toLocaleDateString()}</p>
+                                            </div>
+                                        </div>
+                                        <p class="text-white mb-3">${c.description}</p>
+                                        
+                                        <div class="flex items-center gap-4 mb-3">
+                                            <label class="text-white font-semibold">Status:</label>
+                                            <select onchange="updateStatus(${c.id}, this.value)" 
+                                                class="bg-white/20 text-white p-2 rounded-lg border border-white/30">
+                                                <option value="Pending" class="text-black" ${c.status === 'Pending' ? 'selected' : ''}>Pending</option>
+                                                <option value="In Progress" class="text-black" ${c.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                                                <option value="Resolved" class="text-black" ${c.status === 'Resolved' ? 'selected' : ''}>Resolved</option>
+                                            </select>
+                                        </div>
+
+                                        <!-- Admin Feedback Section -->
+                                        <div class="border-t border-white/20 pt-3 mt-3">
+                                            <p class="text-white font-semibold mb-2">💬 Add Feedback / Comment:</p>
+                                            <textarea id="comment-${c.id}" 
+                                                class="w-full p-3 rounded-lg bg-white/10 text-white placeholder-white/50 border border-white/30 mb-2 h-20"
+                                                placeholder="Write your feedback for the student..."></textarea>
+                                            <button onclick="addComment(${c.id})" 
+                                                class="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg text-sm">
+                                                Send Feedback
+                                            </button>
+                                        </div>
+
+                                        <!-- Previous Comments -->
+                                        ${c.comments && c.comments.length > 0 ? `
+                                            <div class="border-t border-white/20 pt-3 mt-3">
+                                                <p class="text-white/80 font-semibold mb-2">📝 Previous Feedback:</p>
+                                                ${c.comments.map(comment => `
+                                                    <div class="bg-white/5 rounded p-3 mb-2">
+                                                        <p class="text-white text-sm">${comment.comment_text}</p>
+                                                        <p class="text-white/50 text-xs mt-1">
+                                                            By: ${comment.admin_email} • ${new Date(comment.created_at).toLocaleString()}
+                                                        </p>
+                                                    </div>
+                                                `).join('')}
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                `).join('')
+                            }
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function render() {
+            const app = document.getElementById('app');
+            let content = '';
+
+            switch(state.currentPage) {
+                case 'home': content = HomePage(); break;
+                case 'register': content = RegisterPage(); break;
+                case 'login': content = LoginPage(); break;
+                case 'admin-login': content = AdminLoginPage(); break;
+                case 'dashboard': content = StudentDashboard(); break;
+                case 'admin-dashboard': content = AdminDashboard(); break;
+            }
+
+            app.innerHTML = content;
+        }
+
+        // Initial render
+        render();
+        
+        // Test backend connection
+        fetch(`${API_URL}/stats`)
+            .then(r => r.json())
+            .then(d => console.log('✅ Backend connected:', d))
+            .catch(e => console.error('❌ Backend not connected:', e));
+    </script>
+</body>
+</html>
